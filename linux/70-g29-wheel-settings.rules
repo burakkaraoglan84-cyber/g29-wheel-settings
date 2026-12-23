@@ -1,0 +1,2 @@
+# G29 Wheel Settings: lets the logged-in user talk to the Logitech G29
+ACTION!="remove", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c24f", TAG+="uaccess"

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=G29 Wheel Settings
+Comment=Adjust the Logitech G29 racing wheel
+Comment[tr]=Logitech G29 direksiyonunu ayarla
+Exec=g29-wheel-settings
+Icon=g29-wheel-settings
+Categories=Settings;HardwareSettings;Game;
+Keywords=logitech;g29;wheel;direksiyon;
+StartupWMClass=io.github.burakkaraoglan84_cyber.G29WheelSettings
