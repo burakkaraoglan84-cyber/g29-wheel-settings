@@ -21,7 +21,7 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("G29 Wheel Settings")]
 [assembly: AssemblyProduct("G29 Wheel Settings")]
 [assembly: AssemblyDescription("Settings app for the Logitech G29 racing wheel")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 // Olmazsa .NET eski sürüm uyumluluk davranışıyla çalışır (ör. ekran ölçekleme).
 [assembly: TargetFramework(".NETFramework,Version=v4.6.2", FrameworkDisplayName = ".NET Framework 4.6.2")]
 

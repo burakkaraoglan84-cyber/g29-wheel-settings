@@ -282,8 +282,10 @@ class Wheel:
     def loop(self):
         offset = self.sleep_offset()
         while True:
+            # Turun başında oku: kapanış istenmişse son ayar gönderildikten sonra çıkılır.
+            last = self.stopping
             try:
-                if self.fd is None and not self.stopping:
+                if self.fd is None and not last:
                     self.connect()
                 now_offset = self.sleep_offset()
                 if now_offset - offset > 1 and self.fd is not None:
@@ -292,14 +294,14 @@ class Wheel:
                 offset = now_offset
                 if self.fd is not None:
                     self.send_if_due()
-                if self.stopping:
+                if last:
                     break
                 self.wait()
             except OSError as e:
                 # Kablo çekilince buraya düşer; bir sonraki turda yeniden bağlanılır.
                 self.disconnect()
                 self.status, self.error = "error", e.strerror or str(e)
-                if self.stopping:
+                if last:
                     break
                 time.sleep(0.5)
         self.disconnect()

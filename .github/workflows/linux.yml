@@ -13,6 +13,8 @@ jobs:
         os: [ubuntu-22.04, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
+    env:
+      PYTHONWARNINGS: ignore
     steps:
       - uses: actions/checkout@v4
       - run: sh linux/build.sh
@@ -23,18 +25,24 @@ jobs:
           desktop-file-validate linux/g29-wheel-settings.desktop
           sudo udevadm verify /lib/udev/rules.d/70-g29-wheel-settings.rules || udevadm --version
       - name: Tests
+        run: cd linux && xvfb-run -a python3 -X faulthandler test.py
+      - name: Screenshots
+        if: success() || failure()
         run: |
           mkdir shots
-          cd linux && xvfb-run -a python3 test.py ../shots
+          cd linux && xvfb-run -a python3 -X faulthandler test.py WindowTest ../shots
       - name: Kernel test with a virtual HID device
+        if: success() || failure()
         run: |
           sudo modprobe uhid || echo "no uhid module"
           cd linux && sudo python3 test.py KernelTest
       - name: The installed app starts
+        if: success() || failure()
         run: |
           code=0; timeout 5 xvfb-run -a dbus-run-session g29-wheel-settings || code=$?
           test $code = 124
       - uses: actions/upload-artifact@v4
+        if: success() || failure()
         with:
           name: linux-${{ matrix.os }}
           path: |
@@ -53,6 +61,8 @@ jobs:
     runs-on: ubuntu-latest
     container: ${{ matrix.image }}
     timeout-minutes: 10
+    env:
+      PYTHONWARNINGS: ignore
     steps:
       - uses: actions/checkout@v4
       - run: ${{ matrix.install }}

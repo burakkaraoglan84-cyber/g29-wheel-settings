@@ -197,10 +197,12 @@ namespace G29Ayar
         {
             while (true)
             {
+                // Turun başında oku: kapanış istenmişse son ayar gönderildikten sonra çıkılır.
+                bool last = stopping;
                 try
                 {
                     if (handle != null && reader.Failed) Disconnect();
-                    if (handle == null && !stopping) TryConnect();
+                    if (handle == null && !last) TryConnect();
                     if (handle != null) SendIfNeeded();
                 }
                 catch (Exception ex)
@@ -210,7 +212,7 @@ namespace G29Ayar
                     ErrorText = ex.Message;
                     Status = WheelStatus.Error;
                 }
-                if (stopping) break;
+                if (last) break;
                 wake.WaitOne(handle == null ? 1000 : 250);
             }
             Disconnect();
