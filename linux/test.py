@@ -347,6 +347,7 @@ class WindowTest(unittest.TestCase):
         again = self.open()
         self.assertEqual((again.language.get_active_id(), again.keep.get_active(), again.on_screen()["Spring"]),
                          ("en", True, 73))
+        again.window.destroy()
 
         self.wheel.stop()
         self.wheel.status = "permission"

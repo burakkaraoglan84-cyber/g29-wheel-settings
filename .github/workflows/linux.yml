@@ -26,8 +26,9 @@ jobs:
           sudo udevadm verify /lib/udev/rules.d/70-g29-wheel-settings.rules || udevadm --version
       - name: Tests
         run: cd linux && xvfb-run -a python3 -X faulthandler test.py
+      # The screenshot code, not the app, trips a cairo bug on 22.04.
       - name: Screenshots
-        if: success() || failure()
+        if: matrix.os == 'ubuntu-24.04'
         run: |
           mkdir shots
           cd linux && xvfb-run -a python3 -X faulthandler test.py WindowTest ../shots
