@@ -1,0 +1,439 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+using System;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Threading;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using Microsoft.Win32;
+
+[assembly: AssemblyTitle("G29 Wheel Settings")]
+[assembly: AssemblyProduct("G29 Wheel Settings")]
+[assembly: AssemblyDescription("Settings app for the Logitech G29 racing wheel")]
+[assembly: AssemblyVersion("1.0.0.0")]
+// Olmazsa .NET eski sürüm uyumluluk davranışıyla çalışır (ör. ekran ölçekleme).
+[assembly: TargetFramework(".NETFramework,Version=v4.6.2", FrameworkDisplayName = ".NET Framework 4.6.2")]
+
+namespace G29Ayar
+{
+    public static class Program
+    {
+        [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int processId);
+
+        [STAThread]
+        public static void Main()
+        {
+            bool first;
+            using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, "G29WheelSettings.Show", out first))
+            {
+                if (!first)
+                {
+                    // Zaten açık: öne gelmesini iste ve çık.
+                    AllowSetForegroundWindow(-1);
+                    show.Set();
+                    return;
+                }
+                try { Run(show); }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(Lang.T("Crash", ex.Message), MainView.Title, MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+            }
+        }
+
+        static void Run(EventWaitHandle show)
+        {
+            using (var wheel = new Wheel())
+            {
+                var view = new MainView(wheel, ProfileStore.DefaultPath, ProfileStore.LegacyPath);
+                PowerModeChangedEventHandler onPower = (s, e) => { if (e.Mode == PowerModes.Resume) wheel.Resend(); };
+                SystemEvents.PowerModeChanged += onPower;
+                RegisteredWaitHandle wait = ThreadPool.RegisterWaitForSingleObject(show,
+                    delegate { view.Window.Dispatcher.BeginInvoke(new Action(view.BringToFront)); }, null, -1, false);
+                try
+                {
+                    wheel.Start();
+                    new Application().Run(view.Window);
+                }
+                finally
+                {
+                    wait.Unregister(null);
+                    SystemEvents.PowerModeChanged -= onPower;
+                }
+            }
+        }
+    }
+
+    public class MainView
+    {
+        public const string Title = "G29 Wheel Settings";
+
+        public readonly Window Window;
+        readonly Wheel wheel;
+        readonly string path;
+        readonly ProfileStore store;
+        Profile current;
+        bool loading;
+        int tick;
+
+        readonly Slider spring, damper, friction, range;
+        readonly TextBlock springText, damperText, frictionText, rangeText, statusText, statusHint, angleText;
+        readonly ComboBox profileBox, languageBox;
+        readonly Button saveButton, deleteButton;
+        readonly CheckBox keepBox;
+        readonly Ellipse statusDot;
+        readonly Border banner;
+        readonly StackPanel livePanel;
+        readonly RotateTransform rotation;
+        readonly ProgressBar throttle, brake, clutch;
+
+        public MainView(Wheel wheel, string path, string legacyPath)
+        {
+            this.wheel = wheel;
+            this.path = path;
+            store = ProfileStore.Load(path, legacyPath);
+            if (store.Language != null) Lang.Current = store.Language;
+
+            Assembly asm = Assembly.GetExecutingAssembly();
+            using (Stream s = asm.GetManifestResourceStream("MainWindow.xaml"))
+                Window = (Window)XamlReader.Load(s);
+            using (Stream s = asm.GetManifestResourceStream("app.ico"))
+                Window.Icon = BitmapFrame.Create(s, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+
+            spring = Get<Slider>("SpringSlider"); springText = Get<TextBlock>("SpringText");
+            damper = Get<Slider>("DamperSlider"); damperText = Get<TextBlock>("DamperText");
+            friction = Get<Slider>("FrictionSlider"); frictionText = Get<TextBlock>("FrictionText");
+            range = Get<Slider>("RangeSlider"); rangeText = Get<TextBlock>("RangeText");
+            statusText = Get<TextBlock>("StatusText"); statusHint = Get<TextBlock>("StatusHint");
+            statusDot = Get<Ellipse>("StatusDot"); angleText = Get<TextBlock>("AngleText");
+            profileBox = Get<ComboBox>("ProfileBox"); languageBox = Get<ComboBox>("LanguageBox");
+            saveButton = Get<Button>("SaveButton"); deleteButton = Get<Button>("DeleteButton");
+            keepBox = Get<CheckBox>("KeepBox"); banner = Get<Border>("Banner");
+            livePanel = Get<StackPanel>("LivePanel"); rotation = Get<RotateTransform>("WheelRotation");
+            throttle = Get<ProgressBar>("Throttle"); brake = Get<ProgressBar>("Brake"); clutch = Get<ProgressBar>("Clutch");
+
+            ApplyTexts();
+            languageBox.ItemsSource = new[] { "Türkçe", "English" };
+            languageBox.SelectedIndex = Lang.Current == Lang.Turkish ? 0 : 1;
+            languageBox.SelectionChanged += delegate
+            {
+                ChangeLanguage(languageBox.SelectedIndex == 0 ? Lang.Turkish : Lang.English);
+            };
+
+            // Küçük ekranlarda ve yüksek ölçeklemede pencere taşmasın; gerekirse içeriği kayar.
+            Window.MaxHeight = SystemParameters.WorkArea.Height;
+            Window.MaxWidth = SystemParameters.WorkArea.Width;
+
+            foreach (Slider s in new[] { spring, damper, friction, range })
+                s.ValueChanged += delegate { if (!loading) SettingsChanged(); };
+            foreach (Button b in Get<StackPanel>("RangePresets").Children.OfType<Button>())
+            {
+                double degrees = double.Parse((string)b.Tag);
+                b.Click += delegate { range.Value = degrees; };
+            }
+            profileBox.SelectionChanged += delegate { if (!loading) ProfilePicked(); };
+            saveButton.Click += delegate { SaveCurrent(); };
+            Get<Button>("NewButton").Click += delegate { SaveAs(); };
+            deleteButton.Click += delegate { DeleteCurrent(); };
+
+            keepBox.IsChecked = store.KeepApplied;
+            wheel.SetKeep(store.KeepApplied);
+            keepBox.Click += delegate
+            {
+                store.KeepApplied = keepBox.IsChecked == true;
+                wheel.SetKeep(store.KeepApplied);
+                Persist();
+            };
+            Window.Closing += OnClosing;
+
+            Show(store.Find(store.Selected));
+
+            var timer = new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Render,
+                delegate { Refresh(); }, Window.Dispatcher);
+            timer.Start();
+            Refresh();
+        }
+
+        T Get<T>(string name) where T : class
+        {
+            var x = Window.FindName(name) as T;
+            if (x == null) throw new InvalidOperationException("Arayüz öğesi yok: " + name);
+            return x;
+        }
+
+        void ApplyTexts()
+        {
+            foreach (string key in Lang.Texts.Keys) Window.Resources["T." + key] = Lang.T(key);
+        }
+
+        void ChangeLanguage(string language)
+        {
+            if (language == Lang.Current) return;
+            Lang.Current = language;
+            store.Language = language;
+            store.TranslateDefaultNames();
+            ApplyTexts();
+            ListProfiles();
+            ShowValues();
+            RefreshStatus();
+            Persist();
+        }
+
+        public void BringToFront()
+        {
+            if (Window.WindowState == WindowState.Minimized) Window.WindowState = WindowState.Normal;
+            Window.Activate();
+        }
+
+        void ListProfiles()
+        {
+            bool before = loading;
+            loading = true;
+            profileBox.ItemsSource = null;
+            profileBox.ItemsSource = store.Profiles.ToList();
+            profileBox.SelectedItem = current;
+            loading = before;
+        }
+
+        WheelSettings OnScreen()
+        {
+            return new WheelSettings((int)Math.Round(range.Value), (int)Math.Round(spring.Value),
+                (int)Math.Round(damper.Value), (int)Math.Round(friction.Value));
+        }
+
+        bool Unsaved { get { return !OnScreen().SameAs(current.Settings); } }
+
+        void Show(Profile p)
+        {
+            loading = true;
+            current = p;
+            store.Selected = p.Name;
+            ListProfiles();
+            spring.Value = p.Settings.Spring;
+            damper.Value = p.Settings.Damper;
+            friction.Value = p.Settings.Friction;
+            range.Value = p.Settings.Range;
+            loading = false;
+            SettingsChanged();
+        }
+
+        void SettingsChanged()
+        {
+            ShowValues();
+            wheel.Apply(OnScreen());
+        }
+
+        void ShowValues()
+        {
+            WheelSettings s = OnScreen();
+            springText.Text = Percent(s.Spring);
+            damperText.Text = Percent(s.Damper);
+            frictionText.Text = Percent(s.Friction);
+            rangeText.Text = s.Range + "°";
+            saveButton.IsEnabled = Unsaved;
+            deleteButton.IsEnabled = store.Profiles.Count > 1;
+        }
+
+        static string Percent(int v) { return v == 0 ? Lang.T("Off") : Lang.T("Percent", v); }
+
+        void ProfilePicked()
+        {
+            var next = profileBox.SelectedItem as Profile;
+            if (next == null || next == current) return;
+            if (!ResolveUnsaved())
+            {
+                loading = true;
+                profileBox.SelectedItem = current;
+                loading = false;
+                return;
+            }
+            Show(next);
+            Persist();
+        }
+
+        /// <summary>Kaydedilmemiş değişiklik varsa sorar. Kullanıcı vazgeçerse false döner.</summary>
+        bool ResolveUnsaved()
+        {
+            if (!Unsaved) return true;
+            int answer = Ask(Lang.T("AskSave", current.Name), Lang.T("Save"), Lang.T("DontSave"), Lang.T("Cancel"));
+            if (answer == 0) return SaveCurrent();
+            return answer == 1;
+        }
+
+        bool SaveCurrent()
+        {
+            WheelSettings before = current.Settings;
+            current.Settings = OnScreen();
+            if (!Persist())
+            {
+                current.Settings = before;
+                return false;
+            }
+            saveButton.IsEnabled = false;
+            return true;
+        }
+
+        void SaveAs()
+        {
+            string name = AskName();
+            if (name == null) return;
+            Profile p = store.Find(name);
+            if (p != null)
+            {
+                if (Ask(Lang.T("AskOverwrite", p.Name), Lang.T("Overwrite"), Lang.T("Cancel")) != 0) return;
+                p.Settings = OnScreen();
+            }
+            else
+            {
+                p = new Profile(name, OnScreen());
+                store.Profiles.Add(p);
+            }
+            Show(p);
+            Persist();
+        }
+
+        void DeleteCurrent()
+        {
+            if (Ask(Lang.T("AskDelete", current.Name), Lang.T("Delete"), Lang.T("Cancel")) != 0) return;
+            store.Profiles.Remove(current);
+            Show(store.Profiles[0]);
+            Persist();
+        }
+
+        bool Persist()
+        {
+            try { store.Save(path); return true; }
+            catch (Exception ex)
+            {
+                if (!(ex is IOException) && !(ex is UnauthorizedAccessException)) throw;
+                Ask(Lang.T("SaveFailed", ex.Message), Lang.T("Close"));
+                return false;
+            }
+        }
+
+        void OnClosing(object sender, CancelEventArgs e)
+        {
+            if (!ResolveUnsaved()) e.Cancel = true;
+        }
+
+        /// <summary>Uygulamanın dilinde düğmelerle sorar; basılan düğmenin sırası, vazgeçilirse -1 döner.</summary>
+        int Ask(string text, params string[] buttons)
+        {
+            return ShowDialog(text, null, buttons);
+        }
+
+        string AskName()
+        {
+            var box = new TextBox { Padding = new Thickness(8, 6, 8, 6), MaxLength = 40, Margin = new Thickness(0, 8, 0, 0) };
+            AutomationProperties.SetName(box, Lang.T("NewName"));
+            return ShowDialog(Lang.T("NewName"), box, Lang.T("Save"), Lang.T("Cancel")) == 0 ? box.Text.Trim() : null;
+        }
+
+        int ShowDialog(string text, TextBox input, params string[] captions)
+        {
+            int result = -1;
+            var root = new StackPanel { Margin = new Thickness(20) };
+            root.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap });
+            if (input != null) root.Children.Add(input);
+            var row = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 18, 0, 0)
+            };
+            root.Children.Add(row);
+            var dlg = new Window
+            {
+                Title = Title, Content = root, Width = 400,
+                SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false,
+                Background = Window.Background, Foreground = Window.Foreground,
+                FontFamily = Window.FontFamily, FontSize = Window.FontSize,
+                WindowStartupLocation = WindowStartupLocation.CenterScreen
+            };
+            if (Window.IsVisible)
+            {
+                dlg.Owner = Window;
+                dlg.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            }
+            for (int i = 0; i < captions.Length; i++)
+            {
+                int index = i;
+                var b = new Button
+                {
+                    Content = captions[i], Style = (Style)Window.FindResource(typeof(Button)),
+                    Margin = new Thickness(i == 0 ? 0 : 8, 0, 0, 0),
+                    IsDefault = i == 0, IsCancel = i == captions.Length - 1
+                };
+                b.Click += delegate { result = index; dlg.Close(); };
+                row.Children.Add(b);
+            }
+            if (input != null)
+            {
+                var ok = (Button)row.Children[0];
+                ok.IsEnabled = false;
+                input.TextChanged += delegate { ok.IsEnabled = input.Text.Trim().Length > 0; };
+                dlg.Loaded += delegate { input.Focus(); };
+            }
+            dlg.ShowDialog();
+            return result;
+        }
+
+        void Refresh()
+        {
+            WheelStatus st = wheel.Status;
+            WheelInput input = st == WheelStatus.Connected ? wheel.Input : null;
+            livePanel.Opacity = input == null ? 0.45 : 1;
+            double angle = input == null ? 0 : input.Steering * range.Value / 2;
+            rotation.Angle = angle;
+            angleText.Text = input == null ? "–" : Math.Round(angle) + "°";
+            throttle.Value = input == null ? 0 : input.Throttle;
+            brake.Value = input == null ? 0 : input.Brake;
+            clutch.Value = input == null ? 0 : input.Clutch;
+
+            if (tick % 15 == 0) RefreshStatus();
+            if (tick++ % 150 == 0)
+                banner.Visibility = IsRunning("lghub_agent") || IsRunning("LCore") ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        void RefreshStatus()
+        {
+            switch (wheel.Status)
+            {
+                case WheelStatus.Connected:
+                    SetStatus("#5CC98A", Lang.T("Connected"), Lang.T("ConnectedHint")); break;
+                case WheelStatus.SwitchingMode:
+                    SetStatus("#F2A33A", Lang.T("Switching"), Lang.T("SwitchingHint")); break;
+                case WheelStatus.Ps4Mode:
+                    SetStatus("#F2A33A", Lang.T("Ps4"), Lang.T("Ps4Hint")); break;
+                case WheelStatus.Error:
+                    SetStatus("#E5675C", Lang.T("Error"), wheel.ErrorText); break;
+                default:
+                    SetStatus("#7C828C", Lang.T("Disconnected"), Lang.T("DisconnectedHint")); break;
+            }
+        }
+
+        void SetStatus(string color, string text, string hint)
+        {
+            statusDot.Fill = (Brush)new BrushConverter().ConvertFromString(color);
+            statusText.Text = text;
+            statusHint.Text = hint;
+        }
+
+        static bool IsRunning(string name)
+        {
+            Process[] ps = Process.GetProcessesByName(name);
+            foreach (Process p in ps) p.Dispose();
+            return ps.Length > 0;
+        }
+    }
+}
