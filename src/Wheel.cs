@@ -16,6 +16,11 @@ namespace G29Ayar
         public int Spring { get; set; }
         public int Damper { get; set; }
         public int Friction { get; set; }
+        /// <summary>Orta boşluk: ortadan bu kadar derece uzaklaşana kadar çekiş yok.</summary>
+        public int Gap { get; set; }
+
+        /// <summary>Boşluğun, ortadan uca olan yola oranı.</summary>
+        public double GapShare() { return Math.Min(0.5, 2.0 * Gap / Range); }
 
         public WheelSettings() { Range = 900; }
 
@@ -27,12 +32,13 @@ namespace G29Ayar
         public WheelSettings Clamped()
         {
             return new WheelSettings(
-                Math.Max(40, Math.Min(900, Range)), Pct(Spring), Pct(Damper), Pct(Friction));
+                Math.Max(40, Math.Min(900, Range)), Pct(Spring), Pct(Damper), Pct(Friction))
+                { Gap = Math.Max(0, Math.Min(30, Gap)) };
         }
 
         public bool SameAs(WheelSettings o)
         {
-            return Range == o.Range && Spring == o.Spring && Damper == o.Damper && Friction == o.Friction;
+            return Range == o.Range && Spring == o.Spring && Damper == o.Damper && Friction == o.Friction && Gap == o.Gap;
         }
 
         static int Pct(int v) { return Math.Max(0, Math.Min(100, v)); }
@@ -47,20 +53,65 @@ namespace G29Ayar
         const byte DamperSlot = 0x40;
         const byte FrictionSlot = 0x80;
 
-        public static List<byte[]> Build(WheelSettings settings)
+        /// <summary>
+        /// sent: direksiyona en son gönderilen ayar (yoksa null). Oyunlar da efekt yuvalarını kullandığı için
+        /// direnç ve sürtünme yuvalarına yalnızca değerleri değiştiğinde dokunulur; yoksa oyunun kuvvetleri kesilir.
+        /// </summary>
+        public static List<byte[]> Build(WheelSettings settings, WheelSettings sent = null)
         {
             WheelSettings s = settings.Clamped();
             var list = new List<byte[]>();
 
-            list.Add(Cmd(0xf8, 0x81, s.Range & 0xff, s.Range >> 8));
+            list.Add(Range(s.Range));
 
-            if (s.Spring == 0)
+            if (s.Gap == 0 && sent != null && sent.Gap > 0) list.Add(StopGapSpring());
+            list.AddRange(Spring(s.Spring, s.GapShare()));
+
+            if (sent != null && sent.Damper == s.Damper)
             {
-                list.Add(Cmd(0xf5));
+                // Yuva oyunun olabilir, dokunma.
+            }
+            else if (s.Damper == 0)
+            {
+                list.Add(Cmd(DamperSlot | 3));
             }
             else
             {
-                int mag = s.Spring * 0xffff / 100;
+                int k = Math.Max(1, (s.Damper * 15 + 50) / 100);
+                list.Add(Cmd(DamperSlot | 1, 0x0c, k, 0, k, 0, 0xff));
+            }
+
+            if (sent != null && sent.Friction == s.Friction)
+            {
+                // Yuva oyunun olabilir, dokunma.
+            }
+            else if (s.Friction == 0)
+            {
+                list.Add(Cmd(FrictionSlot | 3));
+            }
+            else
+            {
+                int f = s.Friction * 255 / 100;
+                list.Add(Cmd(FrictionSlot | 1, 0x0e, f, f, f, 0, 0));
+            }
+            return list;
+        }
+
+        public static byte[] Range(int degrees) { return Cmd(0xf8, 0x81, degrees & 0xff, degrees >> 8); }
+
+        /// <summary>Merkezleme yayı, yüzde olarak.</summary>
+        /// <param name="gap">Orta boşluk, 0..0.5. Donanımın kendi yayı bunu bilmediği için ikinci yuvadaki yay kullanılır.</param>
+        public static List<byte[]> Spring(int percent, double gap = 0)
+        {
+            var list = new List<byte[]>();
+            if (percent == 0)
+            {
+                list.Add(Cmd(0xf5));
+                if (gap > 0) list.Add(StopGapSpring());
+            }
+            else
+            {
+                int mag = percent * 0xffff / 100;
                 int a, b;
                 if (mag <= 0xaaaa)
                 {
@@ -73,31 +124,35 @@ namespace G29Ayar
                     b = 0x80 * 0xaaaa + 0xff * (mag - 0xaaaa);
                 }
                 a >>= 1;
-                list.Add(Cmd(0xfe, 0x0d, a / 0xaaaa, a / 0xaaaa, b / 0xaaaa));
-                list.Add(Cmd(0x14));
-            }
-
-            if (s.Damper == 0)
-            {
-                list.Add(Cmd(DamperSlot | 3));
-            }
-            else
-            {
-                int k = Math.Max(1, (s.Damper * 15 + 50) / 100);
-                list.Add(Cmd(DamperSlot | 1, 0x0c, k, 0, k, 0, 0xff));
-            }
-
-            if (s.Friction == 0)
-            {
-                list.Add(Cmd(FrictionSlot | 3));
-            }
-            else
-            {
-                int f = s.Friction * 255 / 100;
-                list.Add(Cmd(FrictionSlot | 1, 0x0e, f, f, f, 0, 0));
+                int slope = a / 0xaaaa, clip = b / 0xaaaa;
+                if (gap > 0)
+                {
+                    int lo = (int)(1023.5 - gap * 1023.5), hi = (int)(1023.5 + gap * 1023.5);
+                    slope = Math.Max(1, slope);
+                    list.Add(Cmd(0xf5));
+                    list.Add(Cmd(0x21, 0x0b, lo >> 3, hi >> 3, slope << 4 | slope, (hi & 7) << 5 | (lo & 7) << 1, clip));
+                }
+                else
+                {
+                    list.Add(Cmd(0xfe, 0x0d, slope, slope, clip));
+                    list.Add(Cmd(0x14));
+                }
             }
             return list;
         }
+
+        /// <summary>Birinci yuvadaki sabit kuvvet, -127..127. Hızla değiştirilince titreşim olur.</summary>
+        public static byte[] Force(int level)
+        {
+            return Cmd(0x11, 0x08, 0x80 + Math.Max(-127, Math.Min(127, level)), 0x80);
+        }
+
+        public static byte[] StopForce() { return Cmd(0x13); }
+
+        public static byte[] StopGapSpring() { return Cmd(0x23); }
+
+        /// <summary>Bütün yuvalardaki kuvvetleri durdurur.</summary>
+        public static byte[] StopAll() { return Cmd(0xf3); }
 
         /// <summary>Uyumluluk modunda açılan G29'u kendi moduna geçirir.</summary>
         public static List<byte[]> SwitchToNative()
@@ -145,6 +200,7 @@ namespace G29Ayar
         int outputLength;
 
         WheelSettings desired = new WheelSettings();
+        WheelSettings sent;
         bool dirty;
         bool keep;
         volatile bool stopping, resumed;
@@ -160,11 +216,29 @@ namespace G29Ayar
             get { Reader r = reader; return r == null ? null : r.Latest; }
         }
 
+        /// <summary>Oyun verisinden üretilen yol hissi.</summary>
+        public readonly GameFeel Game;
+        /// <summary>Testler için: komutlar direksiyon yerine buraya gider.</summary>
+        public Action<byte[]> Sink;
+        readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+        FeelSynth synth;
+        double lastStep, lastSpring;
+        int forceLevel, gameSpring;
+        /// <summary>Açıkken oyun sürücüsü susar: kuvvetler bu uygulamanın.</summary>
+        EventWaitHandle ownForces;
+        bool driverActive;
+        public volatile bool GameHasControl;
+
+        public Wheel() : this(new GameFeel()) { }
+        public Wheel(GameFeel game) { Game = game; }
+
         public void Start()
         {
+            Game.Start();
             worker = new Thread(Loop);
             worker.IsBackground = true;
             worker.Name = "G29";
+            worker.Priority = ThreadPriority.AboveNormal;
             worker.Start();
         }
 
@@ -181,6 +255,8 @@ namespace G29Ayar
             wake.Set();
         }
 
+        public void Wake() { wake.Set(); }
+
         public void SetKeep(bool value)
         {
             lock (gate) keep = value;
@@ -188,6 +264,7 @@ namespace G29Ayar
 
         public void Dispose()
         {
+            Game.Dispose();
             stopping = true;
             wake.Set();
             if (worker != null) worker.Join(1000);
@@ -203,7 +280,10 @@ namespace G29Ayar
                 {
                     if (handle != null && reader.Failed) Disconnect();
                     if (handle == null && !last) TryConnect();
+                    if (!ReadOnly) WatchDriver();
                     if (handle != null) SendIfNeeded();
+                    if (!ReadOnly) ShareForces();
+                    if (handle != null) GameStep(last ? null : Game.Current);
                 }
                 catch (Exception ex)
                 {
@@ -213,18 +293,126 @@ namespace G29Ayar
                     Status = WheelStatus.Error;
                 }
                 if (last) break;
-                wake.WaitOne(handle == null ? 1000 : 250);
+                // Yol hissi çalışırken sık, sürüş yokken seyrek.
+                bool feel = Game.RoadFeel > 0 || Game.DriveFeel > 0 || Game.CornerWeight > 0 || Game.Testing;
+                wake.WaitOne(handle == null ? 1000 : synth != null ? 4 : feel ? 50 : 250);
             }
             Disconnect();
+            if (ownForces != null) ownForces.Dispose();
+        }
+
+        /// <summary>Oyun sürücüyü bırakmışsa (kapanma ya da çökme) direksiyonda kalan kuvveti temizler.</summary>
+        void WatchDriver()
+        {
+            bool active = ForceDriver.Active, own;
+            lock (gate) own = keep;
+            if (driverActive && !active && handle != null)
+            {
+                Send(Protocol.StopAll());
+                sent = null;
+                lock (gate) dirty = true;
+            }
+            driverActive = active;
+            GameHasControl = active && !own;
+        }
+
+        /// <summary>Kendi ayarlarımda oyunun kuvvetlerini susturur, oyun ayarlarında yolu açar.</summary>
+        void ShareForces()
+        {
+            bool own;
+            lock (gate) own = keep;
+            if (own && ownForces == null)
+            {
+                bool created;
+                ownForces = new EventWaitHandle(false, EventResetMode.ManualReset, ForceDriver.OwnForcesEvent, out created);
+                // Sürücü yuvaları birazdan bırakır; ondan sonra kendi ayarlarını yeniden gönder.
+                if (driverActive) resendAt = DateTime.UtcNow.AddSeconds(0.7);
+            }
+            else if (!own && ownForces != null)
+            {
+                ownForces.Dispose();
+                ownForces = null;
+            }
+        }
+
+        void Send(byte[] cmd)
+        {
+            if (Sink != null) Sink(cmd);
+            else Write(handle, outputLength, cmd);
+        }
+
+        /// <summary>Sürüş varsa kuvveti bir adım ilerletir, bitince direksiyonu normal ayarına döndürür.</summary>
+        void GameStep(Telemetry t)
+        {
+            if (ReadOnly) return;
+            bool testing = Game.Testing;
+            int road = testing ? Math.Max(20, Game.RoadFeel) : Game.RoadFeel, weight = testing ? 0 : Game.CornerWeight;
+            int drive = testing ? 0 : Game.DriveFeel;
+            if (road == 0 && drive == 0 && weight == 0) t = null;
+            int spring;
+            double gap;
+            lock (gate) { spring = desired.Spring; gap = desired.GapShare(); }
+            if (t == null)
+            {
+                if (synth == null) return;
+                synth = null;
+                PreciseTimer.Set(false);
+                Send(Protocol.StopForce());
+                foreach (byte[] c in Protocol.Spring(spring, gap)) Send(c);
+                return;
+            }
+            double now = clock.Elapsed.TotalSeconds;
+            if (synth == null)
+            {
+                synth = new FeelSynth();
+                lastStep = now;
+                forceLevel = 0;
+                gameSpring = spring;
+                PreciseTimer.Set(true);
+            }
+            synth.Step(t, Math.Min(0.05, now - lastStep));
+            lastStep = now;
+
+            // En yüksek güçte bile direksiyonun tam kuvveti kullanılmaz.
+            int level = (int)Math.Round(Math.Max(-100, Math.Min(100, synth.Vibration * road + synth.Cruise * drive)));
+            if (level != forceLevel)
+            {
+                Send(Protocol.Force(level));
+                forceLevel = level;
+            }
+            int target = Math.Min(100, spring + (int)Math.Round(synth.Weight * weight));
+            if (target != gameSpring && now - lastSpring >= 0.05)
+            {
+                foreach (byte[] c in Protocol.Spring(target, gap)) Send(c);
+                gameSpring = target;
+                lastSpring = now;
+            }
         }
 
         void SendIfNeeded()
         {
             if (ReadOnly) return;
             DateTime now = DateTime.UtcNow;
+            // Kontrol zaten oyundaysa hiçbir yuvaya dokunma, yalnızca dönüş açısını uygula.
+            if (GameHasControl && ownForces == null)
+            {
+                int range;
+                lock (gate)
+                {
+                    if (!dirty && !resumed && now < resendAt) return;
+                    dirty = false;
+                    range = desired.Range;
+                }
+                resendAt = resumed ? now.AddSeconds(8) : DateTime.MaxValue;
+                resumed = false;
+                Send(Protocol.Range(range));
+                Thread.Sleep(30);
+                return;
+            }
             if (resumed)
             {
                 resumed = false;
+                sent = null;
                 resendAt = now.AddSeconds(8);
                 lock (gate) dirty = true;
             }
@@ -234,10 +422,17 @@ namespace G29Ayar
                 bool due = dirty || now >= resendAt || (keep && (now - lastSend).TotalSeconds >= 3);
                 if (!due) return;
                 dirty = false;
-                s = desired;
+                s = desired.Clamped();
+                // Sürüşte viraj ağırlığını yinelemeyle bozma.
+                if (synth != null) s.Spring = Math.Max(s.Spring, gameSpring);
             }
-            if (now >= resendAt) resendAt = DateTime.MaxValue;
-            foreach (byte[] c in Protocol.Build(s)) Write(handle, outputLength, c);
+            if (now >= resendAt)
+            {
+                resendAt = DateTime.MaxValue;
+                sent = null;
+            }
+            foreach (byte[] c in Protocol.Build(s, sent)) Write(handle, outputLength, c);
+            sent = s;
             lastSend = now;
             // Kaydırıcı sürüklenirken direksiyonu komuta boğma.
             Thread.Sleep(30);
@@ -265,6 +460,13 @@ namespace G29Ayar
                 }
                 catch { h.Dispose(); throw; }
                 handle = h;
+                sent = null;
+                // Uygulama önceki sefer yarıda kapandıysa kalan kuvveti durdur.
+                if (!ReadOnly && !ForceDriver.Active)
+                {
+                    Write(handle, outputLength, Protocol.StopForce());
+                    Write(handle, outputLength, Protocol.StopGapSpring());
+                }
                 lock (gate) dirty = true;
                 // Takılınca kendini kalibre ederken gelen komutu kaçırabilir; bitince bir kez daha gönder.
                 resendAt = DateTime.UtcNow.AddSeconds(8);
@@ -330,6 +532,8 @@ namespace G29Ayar
             if (r != null) r.Stop();
             if (handle != null) { handle.Dispose(); handle = null; }
             resendAt = DateTime.MaxValue;
+            synth = null;
+            PreciseTimer.Set(false);
             if (Status == WheelStatus.Connected) Status = WheelStatus.Disconnected;
         }
 

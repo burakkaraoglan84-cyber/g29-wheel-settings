@@ -1,0 +1,4 @@
+LIBRARY g29ff
+EXPORTS
+  DllGetClassObject PRIVATE
+  DllCanUnloadNow PRIVATE

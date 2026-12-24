@@ -21,8 +21,17 @@ namespace G29Ayar
     {
         public List<Profile> Profiles { get; set; }
         public string Selected { get; set; }
-        public bool KeepApplied { get; set; }
+        /// <summary>Açıksa uygulama kendi sertlik, direnç, sürtünme ve açı ayarını uygulamaz.</summary>
+        public bool UseGameSettings { get; set; }
         public string Language { get; set; }
+        /// <summary>Oyun verisinden üretilen kuvvetler, yüzde. Eski kayıtlarda yoksa varsayılan kalır.</summary>
+        public int RoadFeel { get; set; }
+        public int DriveFeel { get; set; }
+        public int CornerWeight { get; set; }
+        /// <summary>Oyun sürücüsünün kuvvet sınırı, yüzde.</summary>
+        public int MaxForce { get; set; }
+
+        public ProfileStore() { RoadFeel = 30; DriveFeel = 25; CornerWeight = 5; MaxForce = 50; }
 
         public static string DefaultPath
         {
@@ -48,7 +57,7 @@ namespace G29Ayar
             var s = new ProfileStore();
             s.Profiles = new List<Profile>
             {
-                new Profile(Lang.DefaultProfile(0), new WheelSettings(900, 20, 10, 0)),
+                new Profile(Lang.DefaultProfile(0), new WheelSettings(900, 12, 0, 18) { Gap = 5 }),
                 new Profile(Lang.DefaultProfile(1), new WheelSettings(540, 30, 15, 0)),
                 new Profile(Lang.DefaultProfile(2), new WheelSettings(360, 40, 20, 0)),
                 new Profile(Lang.DefaultProfile(3), new WheelSettings(900, 5, 0, 0)),
@@ -93,6 +102,10 @@ namespace G29Ayar
                 s.Profiles.RemoveAll(p => p == null || string.IsNullOrWhiteSpace(p.Name) || p.Settings == null);
                 if (s.Profiles.Count == 0) throw new InvalidDataException();
                 foreach (Profile p in s.Profiles) p.Settings = p.Settings.Clamped();
+                s.RoadFeel = Math.Max(0, Math.Min(100, s.RoadFeel));
+                s.MaxForce = Math.Max(10, Math.Min(100, s.MaxForce));
+                s.DriveFeel = Math.Max(0, Math.Min(100, s.DriveFeel));
+                s.CornerWeight = Math.Max(0, Math.Min(100, s.CornerWeight));
                 if (s.Find(s.Selected) == null) s.Selected = s.Profiles[0].Name;
                 return s;
             }

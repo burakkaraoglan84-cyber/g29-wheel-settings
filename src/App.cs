@@ -21,7 +21,7 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("G29 Wheel Settings")]
 [assembly: AssemblyProduct("G29 Wheel Settings")]
 [assembly: AssemblyDescription("Settings app for the Logitech G29 racing wheel")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 // Olmazsa .NET eski sürüm uyumluluk davranışıyla çalışır (ör. ekran ölçekleme).
 [assembly: TargetFramework(".NETFramework,Version=v4.6.2", FrameworkDisplayName = ".NET Framework 4.6.2")]
 
@@ -63,6 +63,9 @@ namespace G29Ayar
                     delegate { view.Window.Dispatcher.BeginInvoke(new Action(view.BringToFront)); }, null, -1, false);
                 try
                 {
+                    try { ForceDriver.Update(); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
                     wheel.Start();
                     new Application().Run(view.Window);
                 }
@@ -87,13 +90,27 @@ namespace G29Ayar
         bool loading;
         int tick;
 
+        readonly Slider road, weight;
+        readonly TextBlock roadText, weightText, gameText, gameSetup;
+        readonly Ellipse gameDot;
+        readonly Button testButton;
+        readonly DispatcherTimer saveTimer;
         readonly Slider spring, damper, friction, range;
         readonly TextBlock springText, damperText, frictionText, rangeText, statusText, statusHint, angleText;
         readonly ComboBox profileBox, languageBox;
         readonly Button saveButton, deleteButton;
-        readonly CheckBox keepBox;
+        readonly RadioButton modeMine, modeGame;
+        readonly TextBlock modeHint, driveText;
+        readonly StackPanel minePanel;
+        readonly Slider drive;
+        readonly Button driverButton;
+        readonly StackPanel limitPanel;
+        readonly Slider limit, gap;
+        readonly TextBlock gapText;
+        readonly TextBlock limitText;
         readonly Ellipse statusDot;
         readonly Border banner;
+        readonly TextBlock bannerText;
         readonly StackPanel livePanel;
         readonly RotateTransform rotation;
         readonly ProgressBar throttle, brake, clutch;
@@ -119,9 +136,20 @@ namespace G29Ayar
             statusDot = Get<Ellipse>("StatusDot"); angleText = Get<TextBlock>("AngleText");
             profileBox = Get<ComboBox>("ProfileBox"); languageBox = Get<ComboBox>("LanguageBox");
             saveButton = Get<Button>("SaveButton"); deleteButton = Get<Button>("DeleteButton");
-            keepBox = Get<CheckBox>("KeepBox"); banner = Get<Border>("Banner");
+            modeMine = Get<RadioButton>("ModeMine"); modeGame = Get<RadioButton>("ModeGame");
+            modeHint = Get<TextBlock>("ModeHint"); minePanel = Get<StackPanel>("MinePanel");
+            limitPanel = Get<StackPanel>("LimitPanel"); limit = Get<Slider>("LimitSlider"); limitText = Get<TextBlock>("LimitText");
+            gap = Get<Slider>("GapSlider"); gapText = Get<TextBlock>("GapText");
+            driverButton = Get<Button>("DriverButton");
+            driverButton.Click += delegate { ToggleDriver(); };
+            drive = Get<Slider>("DriveSlider"); driveText = Get<TextBlock>("DriveText"); banner = Get<Border>("Banner"); bannerText = Get<TextBlock>("BannerText");
             livePanel = Get<StackPanel>("LivePanel"); rotation = Get<RotateTransform>("WheelRotation");
             throttle = Get<ProgressBar>("Throttle"); brake = Get<ProgressBar>("Brake"); clutch = Get<ProgressBar>("Clutch");
+
+            road = Get<Slider>("RoadSlider"); roadText = Get<TextBlock>("RoadText");
+            weight = Get<Slider>("WeightSlider"); weightText = Get<TextBlock>("WeightText");
+            gameText = Get<TextBlock>("GameText"); gameSetup = Get<TextBlock>("GameSetup");
+            gameDot = Get<Ellipse>("GameDot"); testButton = Get<Button>("TestButton");
 
             ApplyTexts();
             languageBox.ItemsSource = new[] { "Türkçe", "English" };
@@ -135,7 +163,7 @@ namespace G29Ayar
             Window.MaxHeight = SystemParameters.WorkArea.Height;
             Window.MaxWidth = SystemParameters.WorkArea.Width;
 
-            foreach (Slider s in new[] { spring, damper, friction, range })
+            foreach (Slider s in new[] { spring, damper, friction, range, gap })
                 s.ValueChanged += delegate { if (!loading) SettingsChanged(); };
             foreach (Button b in Get<StackPanel>("RangePresets").Children.OfType<Button>())
             {
@@ -147,15 +175,24 @@ namespace G29Ayar
             Get<Button>("NewButton").Click += delegate { SaveAs(); };
             deleteButton.Click += delegate { DeleteCurrent(); };
 
-            keepBox.IsChecked = store.KeepApplied;
-            wheel.SetKeep(store.KeepApplied);
-            keepBox.Click += delegate
-            {
-                store.KeepApplied = keepBox.IsChecked == true;
-                wheel.SetKeep(store.KeepApplied);
-                Persist();
-            };
+            (store.UseGameSettings ? modeGame : modeMine).IsChecked = true;
+            modeGame.Checked += delegate { ModePicked(true); };
+            modeMine.Checked += delegate { ModePicked(false); };
             Window.Closing += OnClosing;
+
+            // Oyun hissi profile bağlı değil; kaydırıcı durunca kendiliğinden kaydedilir.
+            saveTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(600), DispatcherPriority.Normal,
+                delegate { saveTimer.Stop(); Persist(); }, Window.Dispatcher);
+            saveTimer.Stop();
+            // Aşağıdaki değerler tek tek konurken sürücüye yarım ayar gitmesin diye olaylar sonra bağlanır.
+            road.Value = store.RoadFeel;
+            drive.Value = store.DriveFeel;
+            weight.Value = store.CornerWeight;
+            limit.Value = store.MaxForce;
+            ShowGameValues();
+            foreach (Slider s in new[] { road, drive, weight, limit })
+                s.ValueChanged += delegate { ShowGameValues(); saveTimer.Stop(); saveTimer.Start(); };
+            testButton.Click += delegate { wheel.Game.Test(); wheel.Wake(); };
 
             Show(store.Find(store.Selected));
 
@@ -186,6 +223,9 @@ namespace G29Ayar
             ApplyTexts();
             ListProfiles();
             ShowValues();
+            ShowGameValues();
+            ShowMode();
+            ShowBanner();
             RefreshStatus();
             Persist();
         }
@@ -209,7 +249,7 @@ namespace G29Ayar
         WheelSettings OnScreen()
         {
             return new WheelSettings((int)Math.Round(range.Value), (int)Math.Round(spring.Value),
-                (int)Math.Round(damper.Value), (int)Math.Round(friction.Value));
+                (int)Math.Round(damper.Value), (int)Math.Round(friction.Value)) { Gap = (int)Math.Round(gap.Value) };
         }
 
         bool Unsaved { get { return !OnScreen().SameAs(current.Settings); } }
@@ -224,6 +264,7 @@ namespace G29Ayar
             damper.Value = p.Settings.Damper;
             friction.Value = p.Settings.Friction;
             range.Value = p.Settings.Range;
+            gap.Value = p.Settings.Gap;
             loading = false;
             SettingsChanged();
         }
@@ -231,7 +272,62 @@ namespace G29Ayar
         void SettingsChanged()
         {
             ShowValues();
-            wheel.Apply(OnScreen());
+            ApplyMode();
+        }
+
+        void ModePicked(bool game)
+        {
+            store.UseGameSettings = game;
+            ApplyMode();
+            Persist();
+        }
+
+        /// <summary>Oyun ayarlarında direksiyon bir kez boşa alınır, sonra oyuna bırakılır.</summary>
+        void ApplyMode()
+        {
+            bool game = store.UseGameSettings;
+            // Önce ayar, sonra devir: boşa alma komutu denetim hâlâ bizdeyken gider.
+            wheel.Apply(game ? new WheelSettings(OnScreen().Range, 0, 0, 0) { Gap = OnScreen().Gap } : OnScreen());
+            wheel.SetKeep(!game);
+            minePanel.IsEnabled = !game;
+            // Oyun ayarlarında etkisi olmayan kaydırıcıları gösterme.
+            minePanel.Visibility = game ? Visibility.Collapsed : Visibility.Visible;
+            ConfigureDriver();
+            ShowMode();
+        }
+
+        void ShowMode()
+        {
+            DriverKind kind = ForceDriver.Kind;
+            bool game = store.UseGameSettings;
+            // Oyun sürücüyü gerçekten kullanana kadar uygulamanın ürettiği his sürer.
+            wheel.Game.Suspended = game && (wheel.GameHasControl || kind == DriverKind.Logitech);
+            modeHint.Text = Lang.T(!game ? "ModeMineHint" : kind == DriverKind.None ? "ModeGameHint" : "ModeGameDriverHint");
+            driverButton.Visibility = kind == DriverKind.Ours || game && kind == DriverKind.None ? Visibility.Visible : Visibility.Collapsed;
+            limitPanel.Visibility = game && kind == DriverKind.Ours ? Visibility.Visible : Visibility.Collapsed;
+            driverButton.Content = Lang.T(kind == DriverKind.Ours ? "RemoveDriver" : "InstallDriver");
+        }
+
+        void ConfigureDriver()
+        {
+            if (ForceDriver.Kind != DriverKind.Ours) return;
+            ForceDriver.SetLimit(store.MaxForce);
+            ForceDriver.SetCenterGap((int)Math.Round(OnScreen().GapShare() * 1000));
+        }
+
+        void ToggleDriver()
+        {
+            try
+            {
+                if (ForceDriver.Kind == DriverKind.Ours) ForceDriver.Uninstall();
+                else { ForceDriver.Install(); ConfigureDriver(); }
+            }
+            catch (Exception ex)
+            {
+                if (!(ex is IOException) && !(ex is UnauthorizedAccessException) && !(ex is System.Security.SecurityException)) throw;
+                Ask(Lang.T("DriverFailed", ex.Message), Lang.T("Close"));
+            }
+            ShowMode();
         }
 
         void ShowValues()
@@ -241,8 +337,23 @@ namespace G29Ayar
             damperText.Text = Percent(s.Damper);
             frictionText.Text = Percent(s.Friction);
             rangeText.Text = s.Range + "°";
+            gapText.Text = s.Gap == 0 ? Lang.T("Off") : s.Gap + "°";
             saveButton.IsEnabled = Unsaved;
             deleteButton.IsEnabled = store.Profiles.Count > 1;
+        }
+
+        void ShowGameValues()
+        {
+            wheel.Game.RoadFeel = store.RoadFeel = (int)Math.Round(road.Value);
+            wheel.Game.DriveFeel = store.DriveFeel = (int)Math.Round(drive.Value);
+            driveText.Text = Percent(store.DriveFeel);
+            wheel.Game.CornerWeight = store.CornerWeight = (int)Math.Round(weight.Value);
+            roadText.Text = Percent(store.RoadFeel);
+            weightText.Text = Percent(store.CornerWeight);
+            store.MaxForce = (int)Math.Round(limit.Value);
+            limitText.Text = Percent(store.MaxForce);
+            ConfigureDriver();
+            gameSetup.Text = Lang.T("GameSetup", wheel.Game.Port);
         }
 
         static string Percent(int v) { return v == 0 ? Lang.T("Off") : Lang.T("Percent", v); }
@@ -324,7 +435,8 @@ namespace G29Ayar
 
         void OnClosing(object sender, CancelEventArgs e)
         {
-            if (!ResolveUnsaved()) e.Cancel = true;
+            if (!ResolveUnsaved()) { e.Cancel = true; return; }
+            if (saveTimer.IsEnabled) { saveTimer.Stop(); Persist(); }
         }
 
         /// <summary>Uygulamanın dilinde düğmelerle sorar; basılan düğmenin sırası, vazgeçilirse -1 döner.</summary>
@@ -401,12 +513,26 @@ namespace G29Ayar
             clutch.Value = input == null ? 0 : input.Clutch;
 
             if (tick % 15 == 0) RefreshStatus();
-            if (tick++ % 150 == 0)
-                banner.Visibility = IsRunning("lghub_agent") || IsRunning("LCore") ? Visibility.Visible : Visibility.Collapsed;
+            if (tick % 15 == 0) ShowMode();
+            if (tick++ % 60 == 0) ShowBanner();
+        }
+
+        void ShowBanner()
+        {
+            bool outdated = store.UseGameSettings && ForceDriver.Kind == DriverKind.Ours && ForceDriver.Outdated;
+            bool hub = !store.UseGameSettings && (IsRunning("lghub_agent") || IsRunning("LCore"));
+            bannerText.Text = Lang.T(outdated ? "RestartGame" : "Banner");
+            banner.Visibility = outdated || hub ? Visibility.Visible : Visibility.Collapsed;
         }
 
         void RefreshStatus()
         {
+            GameState g = wheel.Game.State;
+            gameDot.Fill = (Brush)new BrushConverter().ConvertFromString(
+                g == GameState.Receiving ? "#5CC98A" : g == GameState.PortBusy ? "#E5675C" : "#7C828C");
+            gameText.Text = wheel.Game.Suspended ? Lang.T("GameNative") : g == GameState.Receiving ? Lang.T("GameReceiving")
+                : g == GameState.PortBusy ? Lang.T("GamePortBusy", wheel.Game.Port) : Lang.T("GameWaiting");
+            testButton.IsEnabled = wheel.Status == WheelStatus.Connected;
             switch (wheel.Status)
             {
                 case WheelStatus.Connected:

@@ -4,3 +4,4 @@
 *.rules text eol=lf
 *.desktop text eol=lf
 *.png binary
+*.dll binary

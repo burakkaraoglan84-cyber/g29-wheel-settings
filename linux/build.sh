@@ -2,7 +2,7 @@
 # Builds the .deb (Ubuntu, Mint, Debian) and .tar.gz (other distributions) into build/.
 set -e
 cd "$(dirname "$0")"
-version="${1:-1.1.0}"
+version="${1:-1.2.0}"
 out=../build
 root="$out/deb"
 rm -rf "$root" "$out/g29-wheel-settings-$version"

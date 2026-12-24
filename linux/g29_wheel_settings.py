@@ -46,8 +46,8 @@ TEXTS = {
     "RangeHint": ("Direksiyonun bir uçtan diğerine toplam dönüşü.",
                   "Total rotation from one end to the other."),
     "keep": ("Oyun sırasında ayarları koru", "Keep settings while gaming"),
-    "keep_hint": ("Oyun ayarları değiştirirse 3 saniyede bir geri yükler. Uygulama açık kalmalı.",
-                  "Restores your settings every 3 seconds if a game changes them. Keep this app open."),
+    "keep_hint": ("Oyun değiştirirse dönüş açısını ve merkezleme sertliğini 3 saniyede bir geri yükler. Uygulama açık kalmalı.",
+                  "Restores rotation and centering every 3 seconds if a game changes them. Keep this app open."),
     "off": ("Kapalı", "Off"),
     "percent": ("%{0}", "{0}%"),
     "connected": ("G29 bağlı. Değişiklikler anında uygulanır.", "G29 connected. Changes apply instantly."),
@@ -121,7 +121,7 @@ class Store:
 
     def defaults(self):
         i = 0 if Lang.current == "tr" else 1
-        values = [make(900, 20, 10, 0), make(540, 30, 15, 0), make(360, 40, 20, 0),
+        values = [make(900, 12, 0, 18), make(540, 30, 15, 0), make(360, 40, 20, 0),
                   make(900, 5, 0, 0), make(900, 35, 35, 15)]
         self.profiles = [{"Name": n[i], "Settings": v} for n, v in zip(PROFILE_NAMES, values)]
         self.selected = self.profiles[0]["Name"]
@@ -168,8 +168,10 @@ class Store:
 
 
 # ---------------------------------------------------------------- direksiyon komutları
-def build_commands(settings):
-    """7 baytlık G29 komutları. Kaynak: Linux hid-lg4ff ve new-lg4ff sürücüleri."""
+def build_commands(settings, sent=None):
+    """7 baytlık G29 komutları. Kaynak: Linux hid-lg4ff ve new-lg4ff sürücüleri.
+    sent: en son gönderilen ayar. Oyunlar da efekt yuvalarını kullandığı için direnç ve sürtünme
+    yuvalarına yalnızca değerleri değiştiğinde dokunulur; yoksa oyunun kuvvetleri kesilir."""
     s = clamp(settings)
     out = [(0xF8, 0x81, s["Range"] & 0xFF, s["Range"] >> 8)]
     if s["Spring"] == 0:
@@ -185,12 +187,16 @@ def build_commands(settings):
         out.append((0xFE, 0x0D, a // 0xAAAA, a // 0xAAAA, b // 0xAAAA))
         out.append((0x14,))
     # Oyunlar genelde ilk efekt yuvalarını kullanır; çakışmayı azaltmak için son ikisi seçildi.
-    if s["Damper"] == 0:
+    if sent and sent["Damper"] == s["Damper"]:
+        pass
+    elif s["Damper"] == 0:
         out.append((0x43,))
     else:
         k = max(1, (s["Damper"] * 15 + 50) // 100)
         out.append((0x41, 0x0C, k, 0, k, 0, 0xFF))
-    if s["Friction"] == 0:
+    if sent and sent["Friction"] == s["Friction"]:
+        pass
+    elif s["Friction"] == 0:
         out.append((0x83,))
     else:
         f = s["Friction"] * 255 // 100
@@ -246,6 +252,7 @@ class Wheel:
         self.out_len = 0
         self.lock = threading.Lock()
         self.desired = None
+        self.sent = None
         self.dirty = self.keep = self.stopping = False
         self.last_send = 0.0
         self.resend_at = None
@@ -290,6 +297,7 @@ class Wheel:
                 now_offset = self.sleep_offset()
                 if now_offset - offset > 1 and self.fd is not None:
                     self.dirty = True
+                    self.sent = None
                     self.resend_at = time.monotonic() + 8
                 offset = now_offset
                 if self.fd is not None:
@@ -327,10 +335,11 @@ class Wheel:
             self.dirty = False
             settings = self.desired
         if resend:
-            self.resend_at = None
-        for command in build_commands(settings):
+            self.resend_at = self.sent = None
+        for command in build_commands(settings, self.sent):
             # İlk bayt rapor numarası (0), ardından tam boy rapor.
             os.write(self.fd, b"\0" + command.ljust(self.out_len, b"\0"))
+        self.sent = settings
         self.last_send = now
         time.sleep(0.03)  # kaydırıcı sürüklenirken direksiyonu komuta boğma
 
@@ -382,7 +391,7 @@ class Wheel:
     def disconnect(self):
         if self.fd is not None:
             os.close(self.fd)
-        self.fd = self.input = self.resend_at = None
+        self.fd = self.input = self.resend_at = self.sent = None
         self.status = "disconnected"
 
 

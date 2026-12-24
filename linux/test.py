@@ -179,12 +179,14 @@ class WheelTest(unittest.TestCase):
         w.apply(g.make(900, 10, 0, 0))
         self.assertTrue(wait(lambda: len(fake.commands()) == 5))
         w.keep = True
-        self.assertTrue(wait(lambda: len(fake.commands()) == 10, 5), "3 sn sonra yinelenmedi")
+        self.assertTrue(wait(lambda: len(fake.commands()) == 8, 5), "3 sn sonra yinelenmedi")
+        # Yinelemede oyunun kullanabileceği efekt yuvalarına dokunulmaz.
+        self.assertEqual(fake.commands()[5:], framed(g.make(900, 10, 0, 0))[:3])
         w.keep = False
         last = g.make(270, 80, 0, 0)
         w.apply(last)
         w.stop()
-        self.assertTrue(wait(lambda: fake.commands()[-5:] == framed(last)))
+        self.assertTrue(wait(lambda: fake.commands()[-3:] == framed(last)[:3]))
 
     def test_other_states(self):
         w = self.start(FakeWheel(self.tmp.name, product="0000C260"))

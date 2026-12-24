@@ -10,7 +10,9 @@ A small app for adjusting the Logitech G29 racing wheel on Windows and Linux, in
 
 - **Centering stiffness, damping, friction and rotation range** (40° to 900°), applied as you move the sliders
 - **Profiles** you can edit, add and delete; the last one you used is applied when the app opens
-- **Keep settings while gaming**, which restores your settings every 3 seconds if a game changes them
+- **Center gap**, which leaves the wheel loose around the center *(Windows)*
+- **Game feel** for Forza Horizon 6: dirt, bumps, rumble strips, crashes, road vibration and cornering weight, without G HUB *(Windows)*
+- **Game driver** (experimental), which lets games send their own forces to the wheel without G HUB, with a force limit for crashes *(Windows)*
 - **Live view** of the steering angle and pedals
 
 ## Install
@@ -44,12 +46,35 @@ It installs for your user only and tells you if GTK 3 for Python is missing. The
 
 ![Linux version](docs/screenshot-linux-en.png)
 
+## Feeling the game (Windows)
+
+Choose one of the two modes at the top of the app. Keep the app open while you play.
+
+### My settings
+
+Your own stiffness, damping, friction and rotation apply. In Forza Horizon 6, the app also creates road forces from the data the game sends out:
+
+1. In the game, open **Settings › HUD and Gameplay**.
+2. Set **Data Out** to On, **Data Out IP Address** to `127.0.0.1` and **Data Out IP Port** to `5607`.
+3. Start driving. The app shows **Receiving game data**.
+
+### Game settings (experimental)
+
+The game controls the forces, and you adjust them in the game's own force feedback settings.
+
+1. Close the game, choose **Game settings** and press **Install game driver**. It installs for your user only and does not need administrator rights.
+2. Start the game. If the wheel gets too hard in a crash, lower **Force limit**.
+
+To undo this, close the game and press **Remove game driver**. After you update the app, open it once and then restart the game, because games load the driver only when they start.
+
+> The game driver is unsigned and is loaded into the game. How anti-cheat systems react to it is unknown, so try it offline first. It has been used with Forza Horizon 6. Euro Truck Simulator 2 uses the same interface but has not been tried yet. If Logitech's own driver is installed, the app leaves the forces to it.
+
 ## Good to know
 
-- On Windows, games need the Logitech driver, installed with G HUB, for road and collision forces. On Linux, the kernel driver provides them. This app does not replace either one and does not change how strong those forces are. Use the game's own force feedback setting for that.
+- On Linux, the kernel driver provides the games' forces, and this app does not change them. Center gap, game feel and the game driver are not in the Linux version.
 - Only the G29 is supported. The G920 and G923 use different commands.
 - Profiles are stored in `%APPDATA%\G29 Wheel Settings\profiles.json` on Windows and `~/.config/g29-wheel-settings/profiles.json` on Linux. The format is the same.
-- The app does not connect to the internet.
+- The app does not connect to the internet. Game data is only received from your own computer.
 
 ## Build
 
@@ -60,6 +85,8 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -Test
 ```
 
 The app is written to `build\`. Leave out `-Test` to skip the tests. The tests never write to a connected wheel.
+
+The game driver is included prebuilt in `driver/`. To build it yourself, run `sh driver/build.sh path/to/zig` with [Zig](https://ziglang.org) 0.17.1.
 
 **Linux:** `sh linux/build.sh` creates the `.deb` and `.tar.gz` files in `build/`. Run the tests with `cd linux && python3 test.py`.
 

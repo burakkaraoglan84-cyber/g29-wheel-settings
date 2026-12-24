@@ -36,7 +36,8 @@ $common = @(
     "/lib:$fw\WPF", '/r:PresentationFramework.dll', '/r:PresentationCore.dll', '/r:WindowsBase.dll',
     "/r:$fw\System.Xaml.dll", '/r:System.Web.Extensions.dll',
     "/resource:$root\src\MainWindow.xaml,MainWindow.xaml", "/resource:$ico,app.ico",
-    "$root\src\App.cs", "$root\src\Wheel.cs", "$root\src\Profiles.cs", "$root\src\Lang.cs"
+    "/resource:$root\driver\g29ff-x64.dll,g29ff-x64.dll", "/resource:$root\driver\g29ff-x86.dll,g29ff-x86.dll",
+    "$root\src\App.cs", "$root\src\Wheel.cs", "$root\src\GameFeel.cs", "$root\src\ForceDriver.cs", "$root\src\Profiles.cs", "$root\src\Lang.cs"
 )
 & "$fw\csc.exe" /target:winexe "/win32icon:$ico" "/win32manifest:$root\src\app.manifest" "/out:$out\G29 Wheel Settings.exe" @common
 if ($LASTEXITCODE) { exit 1 }

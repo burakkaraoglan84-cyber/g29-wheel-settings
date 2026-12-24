@@ -10,7 +10,9 @@ Logitech G29 direksiyonunu Windows ve Linux'ta ayarlamak için küçük bir uygu
 
 - **Merkezleme sertliği, dönüş direnci, sürtünme ve dönüş açısı** (40° ile 900° arası); kaydırıcıyı oynattıkça uygulanır
 - Düzenleyip ekleyebileceğin ve silebileceğin **profiller**; uygulama açılınca son kullandığın yüklenir
-- Oyun ayarları değiştirirse 3 saniyede bir geri yükleyen **Oyun sırasında ayarları koru** seçeneği
+- Direksiyonu ortadayken serbest bırakan **orta boşluk** *(Windows)*
+- Forza Horizon 6 için **oyun hissi**: toprak, tümsek, kenar tırtığı, çarpma, düz yol titreşimi ve viraj ağırlığı; G HUB gerekmez *(Windows)*
+- Oyunların kendi kuvvetlerini G HUB olmadan direksiyona gönderen **oyun sürücüsü** (deneysel) ve kazalar için kuvvet sınırı *(Windows)*
 - Direksiyon açısı ve pedallar için **canlı görünüm**
 
 ## Kurulum
@@ -44,12 +46,35 @@ Yalnızca senin kullanıcına kurulur ve Python için GTK 3 eksikse bunu söyler
 
 ![Linux sürümü](docs/screenshot-linux-tr.png)
 
+## Oyunu hissetmek (Windows)
+
+Uygulamanın üstündeki iki moddan birini seç. Oynarken uygulama açık kalsın.
+
+### Kendi ayarlarım
+
+Kendi sertlik, direnç, sürtünme ve açı ayarların geçerli olur. Uygulama, Forza Horizon 6'nın gönderdiği verilerden yol kuvvetlerini de üretir:
+
+1. Oyunda **Settings › HUD and Gameplay** bölümünü aç.
+2. **Data Out** ayarını On, **Data Out IP Address** ayarını `127.0.0.1`, **Data Out IP Port** ayarını `5607` yap.
+3. Sürmeye başla. Uygulamada **Oyundan veri geliyor** yazar.
+
+### Oyun ayarları (deneysel)
+
+Kuvvetleri oyun verir, sen de oyunun kendi kuvvet geri bildirimi ayarlarından değiştirirsin.
+
+1. Oyunu kapat, **Oyun ayarları**'nı seç ve **Oyun sürücüsünü kur** düğmesine bas. Yalnızca senin kullanıcına kurulur, yönetici izni istemez.
+2. Oyunu aç. Direksiyon kazada fazla sertleşirse **Kuvvet sınırı**nı düşür.
+
+Geri almak için oyunu kapatıp **Oyun sürücüsünü kaldır** düğmesine bas. Uygulamayı güncelledikten sonra bir kez aç, ardından oyunu yeniden başlat. Oyunlar sürücüyü yalnızca açılırken yükler.
+
+> Oyun sürücüsü imzasızdır ve oyunun içine yüklenir. Hile koruma sistemlerinin buna nasıl davranacağı bilinmiyor, bu yüzden önce çevrimdışı dene. Forza Horizon 6 ile kullanıldı. Euro Truck Simulator 2 aynı arayüzü kullanıyor ama henüz denenmedi. Logitech'in kendi sürücüsü kuruluysa uygulama kuvvetleri ona bırakır.
+
 ## Bilmen gerekenler
 
-- Oyunlardaki yol ve çarpışma kuvvetleri için Windows'ta G HUB ile kurulan Logitech sürücüsü gerekir. Linux'ta bunu çekirdekteki sürücü sağlar. Bu uygulama ikisinin de yerini tutmaz ve o kuvvetlerin gücünü değiştirmez. Bunun için oyunun kendi kuvvet geri bildirimi ayarını kullan.
+- Linux'ta oyunların kuvvetlerini çekirdekteki sürücü sağlar ve bu uygulama onları değiştirmez. Orta boşluk, oyun hissi ve oyun sürücüsü Linux sürümünde yoktur.
 - Yalnızca G29 desteklenir. G920 ve G923 farklı komutlar kullanır.
 - Profiller Windows'ta `%APPDATA%\G29 Wheel Settings\profiles.json`, Linux'ta `~/.config/g29-wheel-settings/profiles.json` dosyasında saklanır. Biçimleri aynıdır.
-- Uygulama internete bağlanmaz.
+- Uygulama internete bağlanmaz. Oyun verisini yalnızca kendi bilgisayarından alır.
 
 ## Derleme
 
@@ -60,6 +85,8 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -Test
 ```
 
 Uygulama `build\` klasörüne yazılır. Testleri atlamak için `-Test` yazma. Testler bağlı direksiyona hiçbir şey yazmaz.
+
+Oyun sürücüsü `driver/` klasöründe derlenmiş olarak gelir. Kendin derlemek için [Zig](https://ziglang.org) 0.17.1 ile `sh driver/build.sh zig/yolu` çalıştır.
 
 **Linux:** `sh linux/build.sh`, `.deb` ve `.tar.gz` dosyalarını `build/` klasöründe oluşturur. Testler için `cd linux && python3 test.py` çalıştır.
 

@@ -39,6 +39,29 @@
       </Setter>
     </Style>
 
+    <Style x:Key="Segment" TargetType="RadioButton">
+      <Setter Property="Foreground" Value="#ECEEF1"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="B" Background="Transparent" CornerRadius="4" Padding="14,7">
+              <ContentPresenter HorizontalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="{StaticResource Hover}"/></Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="B" Property="Background" Value="{StaticResource Accent}"/>
+                <Setter Property="Foreground" Value="#1B1407"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
     <Style x:Key="TrackButton" TargetType="RepeatButton">
       <Setter Property="Focusable" Value="False"/>
       <Setter Property="IsTabStop" Value="False"/>
@@ -159,7 +182,7 @@
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Focusable="False">
   <Grid Margin="24,20,24,24" Width="846">
     <Grid.RowDefinitions>
-      <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
     <Grid.ColumnDefinitions>
       <ColumnDefinition Width="250"/><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/>
@@ -173,7 +196,7 @@
     </DockPanel>
 
     <Border x:Name="Banner" Grid.Row="1" Grid.ColumnSpan="3" Background="#3A2E1A" CornerRadius="6" Padding="14,10" Margin="0,0,0,18" Visibility="Collapsed">
-      <TextBlock TextWrapping="Wrap" Text="{DynamicResource T.Banner}"/>
+      <TextBlock x:Name="BannerText" TextWrapping="Wrap"/>
     </Border>
 
     <Border Grid.Row="2" Background="{StaticResource Panel}" CornerRadius="8" Padding="20">
@@ -198,7 +221,23 @@
     </Border>
 
     <StackPanel Grid.Row="2" Grid.Column="2">
-      <Grid Margin="0,0,0,24">
+      <Border Background="{StaticResource Control}" CornerRadius="6" Padding="3">
+        <UniformGrid Rows="1" AutomationProperties.Name="{DynamicResource T.Mode}">
+          <RadioButton x:Name="ModeMine" GroupName="Mode" Content="{DynamicResource T.ModeMine}" Style="{StaticResource Segment}"/>
+          <RadioButton x:Name="ModeGame" GroupName="Mode" Content="{DynamicResource T.ModeGame}" Style="{StaticResource Segment}"/>
+        </UniformGrid>
+      </Border>
+      <TextBlock x:Name="ModeHint" Style="{StaticResource Hint}" Margin="0,8,0,0" MinHeight="34"/>
+      <Button x:Name="DriverButton" HorizontalAlignment="Left" Padding="12,5" Margin="0,8,0,0" Visibility="Collapsed"/>
+      <StackPanel x:Name="LimitPanel" Margin="0,16,0,0" Visibility="Collapsed">
+        <Grid>
+          <TextBlock Text="{DynamicResource T.MaxForce}" Style="{StaticResource Name}"/>
+          <TextBlock x:Name="LimitText" Style="{StaticResource Value}"/>
+        </Grid>
+        <TextBlock Style="{StaticResource Hint}" Margin="0,3,0,2" Text="{DynamicResource T.MaxForceHint}"/>
+        <Slider x:Name="LimitSlider" Minimum="10" Maximum="100" LargeChange="10" SmallChange="5" TickFrequency="5" AutomationProperties.Name="{DynamicResource T.MaxForce}"/>
+      </StackPanel>
+      <Grid Margin="0,18,0,24">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
@@ -207,6 +246,7 @@
         <Button x:Name="NewButton" Grid.Column="2" Content="{DynamicResource T.SaveAs}" Margin="8,0,0,0"/>
         <Button x:Name="DeleteButton" Grid.Column="3" Content="{DynamicResource T.Delete}" Margin="8,0,0,0"/>
       </Grid>
+      <StackPanel x:Name="MinePanel">
 
       <Grid>
         <TextBlock Text="{DynamicResource T.Spring}" Style="{StaticResource Name}"/>
@@ -228,6 +268,7 @@
       </Grid>
       <TextBlock Style="{StaticResource Hint}" Margin="0,3,0,2" Text="{DynamicResource T.FrictionHint}"/>
       <Slider x:Name="FrictionSlider" Maximum="100" LargeChange="10" SmallChange="1" TickFrequency="1" AutomationProperties.Name="{DynamicResource T.Friction}"/>
+      </StackPanel>
 
       <Grid Margin="0,16,0,0">
         <TextBlock Text="{DynamicResource T.Range}" Style="{StaticResource Name}"/>
@@ -242,11 +283,52 @@
         <Button Content="900°" Tag="900" Padding="12,4"/>
       </StackPanel>
 
-      <CheckBox x:Name="KeepBox" Margin="0,24,0,0" Foreground="#ECEEF1" VerticalContentAlignment="Center" Cursor="Hand">
-        <TextBlock Text="{DynamicResource T.Keep}" Margin="4,0,0,0"/>
-      </CheckBox>
-      <TextBlock Style="{StaticResource Hint}" Margin="24,3,0,0" Text="{DynamicResource T.KeepHint}"/>
+      <Grid Margin="0,16,0,0">
+        <TextBlock Text="{DynamicResource T.Gap}" Style="{StaticResource Name}"/>
+        <TextBlock x:Name="GapText" Style="{StaticResource Value}"/>
+      </Grid>
+      <TextBlock Style="{StaticResource Hint}" Margin="0,3,0,2" Text="{DynamicResource T.GapHint}"/>
+      <Slider x:Name="GapSlider" Maximum="30" LargeChange="5" SmallChange="1" TickFrequency="1" AutomationProperties.Name="{DynamicResource T.Gap}"/>
     </StackPanel>
+
+    <Border Grid.Row="3" Grid.ColumnSpan="3" Background="{StaticResource Panel}" CornerRadius="8" Padding="20,16" Margin="0,20,0,0">
+      <StackPanel>
+        <DockPanel>
+          <Button x:Name="TestButton" DockPanel.Dock="Right" Content="{DynamicResource T.TestFeel}" Padding="12,5"/>
+          <TextBlock Text="{DynamicResource T.Game}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          <Ellipse x:Name="GameDot" Width="8" Height="8" Fill="#7C828C" VerticalAlignment="Center" Margin="16,2,8,0"/>
+          <TextBlock x:Name="GameText" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+        </DockPanel>
+        <Grid Margin="0,12,0,0">
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="28"/><ColumnDefinition/><ColumnDefinition Width="28"/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <StackPanel>
+            <Grid>
+              <TextBlock Text="{DynamicResource T.RoadFeel}" Style="{StaticResource Name}"/>
+              <TextBlock x:Name="RoadText" Style="{StaticResource Value}"/>
+            </Grid>
+            <TextBlock Style="{StaticResource Hint}" Margin="0,3,0,2" Text="{DynamicResource T.RoadFeelHint}"/>
+            <Slider x:Name="RoadSlider" Maximum="100" LargeChange="10" SmallChange="1" TickFrequency="1" AutomationProperties.Name="{DynamicResource T.RoadFeel}"/>
+          </StackPanel>
+          <StackPanel Grid.Column="2">
+            <Grid>
+              <TextBlock Text="{DynamicResource T.DriveFeel}" Style="{StaticResource Name}"/>
+              <TextBlock x:Name="DriveText" Style="{StaticResource Value}"/>
+            </Grid>
+            <TextBlock Style="{StaticResource Hint}" Margin="0,3,0,2" Text="{DynamicResource T.DriveFeelHint}"/>
+            <Slider x:Name="DriveSlider" Maximum="100" LargeChange="10" SmallChange="1" TickFrequency="1" AutomationProperties.Name="{DynamicResource T.DriveFeel}"/>
+          </StackPanel>
+          <StackPanel Grid.Column="4">
+            <Grid>
+              <TextBlock Text="{DynamicResource T.CornerWeight}" Style="{StaticResource Name}"/>
+              <TextBlock x:Name="WeightText" Style="{StaticResource Value}"/>
+            </Grid>
+            <TextBlock Style="{StaticResource Hint}" Margin="0,3,0,2" Text="{DynamicResource T.CornerWeightHint}"/>
+            <Slider x:Name="WeightSlider" Maximum="100" LargeChange="10" SmallChange="1" TickFrequency="1" AutomationProperties.Name="{DynamicResource T.CornerWeight}"/>
+          </StackPanel>
+        </Grid>
+        <TextBlock x:Name="GameSetup" Style="{StaticResource Hint}" Margin="0,8,0,0"/>
+      </StackPanel>
+    </Border>
   </Grid>
   </ScrollViewer>
 </Window>
