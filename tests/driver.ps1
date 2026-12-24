@@ -16,6 +16,10 @@ $D = [G29Ayar.ForceDriver]
 # Do not touch a driver the user has installed.
 $D::Folder = "$b\driver-test"
 if ("$($D::Kind)" -ne 'None') { "surucu zaten kurulu: $($D::Kind)"; exit 1 }
+# Start from known settings and put the user's own back at the end.
+$limitKey = 'HKCU:\Software\G29 Wheel Settings'
+$saved = Get-ItemProperty $limitKey -ErrorAction SilentlyContinue
+$D::SetLimit(100); $D::SetCenterGap(0)
 try {
     $D::Install()
     Check 'kurulum' ("$($D::Kind)" -eq 'Ours')
@@ -29,19 +33,17 @@ try {
     $l = Run "$b\ditest.exe" "$b\muted.log"
     $own.Dispose()
     Check 'kendi ayarlarimda oyun susar' ($code -eq 0 -and $l.Count -gt 5 -and -not ($l -match '^\d+ [1248F]\w-(?!00-00-00-00-00-00)') -and -not ($l -match ' (11|F5)-'))
-    $limitKey = 'HKCU:\Software\G29 Wheel Settings'
-    $before = (Get-ItemProperty $limitKey -ErrorAction SilentlyContinue).MaxForce
+
     $D::SetLimit(40); $env:G29FF_CRASH = '1'
     $l = Run "$b\ditest.exe" "$b\crash.log"
     Remove-Item Env:G29FF_CRASH
-    if ($null -eq $before) { Remove-ItemProperty $limitKey MaxForce } else { $D::SetLimit($before) }
+    $D::SetLimit(100)
     $levels = $l | Where-Object { $_ -match ' 11-08-(\w\w)' } | ForEach-Object { [Math]::Abs([Convert]::ToInt32(($_ -split '-')[2], 16) - 128) }
     $peak = ($levels | Measure-Object -Maximum).Maximum
     Check "tam guc sinirda kesilir ($peak/127, sinir 51)" ($peak -le 51 -and $peak -ge 40)
     Check 'sinirin altindaki kuvvet degismez' ($levels -contains 25 -or ($levels | Where-Object { $_ -ge 24 -and $_ -le 33 }))
     if (Test-Path "$b\wgi.ps1") { $l = Run "$b\wgi.ps1" "$b\wgi.log"; Check 'Windows.Gaming.Input kuvvet yollar' ([bool]($l -match ' 11-08-40-80')) }
     # Direksiyon ortadayken (POS 10/1000) sabit çekiş söner, uzaktayken (200/1000) aynen kalır.
-    $gapBefore = (Get-ItemProperty $limitKey -ErrorAction SilentlyContinue).CenterGap
     $D::SetCenterGap(50)
     $last = @{}
     foreach ($pos in 10, 200) {
@@ -53,7 +55,7 @@ try {
         $last[$pos] = [Math]::Abs([Convert]::ToInt32(($f -split '-')[2], 16) - 128)
     }
     Remove-Item Env:G29FF_POS
-    if ($null -eq $gapBefore) { Remove-ItemProperty $limitKey CenterGap } else { $D::SetCenterGap($gapBefore) }
+    $D::SetCenterGap(0)
     Check "orta boslukta cekis soner ($($last[10])/127), disinda kalir ($($last[200])/127)" ($last[10] -le 25 -and $last[200] -eq 64)
     $vib = (Get-Content "$b\gap10.log" | Select-Object -Last 60 | Where-Object { $_ -match " 11-08-" } | ForEach-Object { [Math]::Abs([Convert]::ToInt32(($_ -split "-")[2], 16) - 128) } | Measure-Object -Maximum).Maximum
     Check "orta boslukta titresim gecer ($vib/127)" ($vib -ge 25)
@@ -69,6 +71,10 @@ try {
     if (Get-Process forzahorizon6, eurotrucks2 -ErrorAction SilentlyContinue) { 'ATLANDI etkinlik (oyun acik)' }
     else { Check 'oyun kapaninca etkin gorunmez' (-not $D::Active) }
 } finally {
+    foreach ($n in 'MaxForce', 'CenterGap') {
+        if ($null -eq $saved.$n) { Remove-ItemProperty $limitKey $n -ErrorAction SilentlyContinue }
+        else { Set-ItemProperty $limitKey $n $saved.$n }
+    }
     $D::Uninstall()
     Check 'kaldirma' ("$($D::Kind)" -eq 'None' -and -not (Get-ChildItem $D::Folder -Filter 'g29ff-*.dll' -ErrorAction SilentlyContinue))
 }

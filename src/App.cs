@@ -162,6 +162,13 @@ namespace G29Ayar
             // Küçük ekranlarda ve yüksek ölçeklemede pencere taşmasın; gerekirse içeriği kayar.
             Window.MaxHeight = SystemParameters.WorkArea.Height;
             Window.MaxWidth = SystemParameters.WorkArea.Width;
+            // Pencere ekrana sığmayınca dikey çubuğa yer aç, yoksa gereksiz bir yatay çubuk da çıkar.
+            var scroller = Get<ScrollViewer>("Scroller");
+            double width = Window.Width;
+            scroller.ScrollChanged += delegate
+            {
+                Window.Width = width + (scroller.ComputedVerticalScrollBarVisibility == Visibility.Visible ? SystemParameters.VerticalScrollBarWidth : 0);
+            };
 
             foreach (Slider s in new[] { spring, damper, friction, range, gap })
                 s.ValueChanged += delegate { if (!loading) SettingsChanged(); };

@@ -131,6 +131,12 @@ namespace G29Ayar
             ((StackPanel)w.FindName("LimitPanel")).Visibility = Visibility.Visible;
             Pump(100);
             Shot(w, Path.Combine(dir, "oyun-modu.png"));
+            var scroller = (ScrollViewer)w.FindName("Scroller");
+            double full = w.MaxHeight;
+            w.MaxHeight = 500; Pump(300);
+            Check("kısa ekranda yalnız dikey çubuk çıkar", scroller.ComputedVerticalScrollBarVisibility == Visibility.Visible &&
+                scroller.ComputedHorizontalScrollBarVisibility != Visibility.Visible);
+            w.MaxHeight = full; Pump(100);
             Check("oyun ayarlarında kendi ayarlar bırakılır", !mine.IsEnabled && applied().SameAs(new WheelSettings(540, 0, 0, 0) { Gap = 6 }) &&
                 !(bool)Field(wheel, "keep") && ProfileStore.Load(file).UseGameSettings);
             Check("sürücü varsa oyun hissi susar, yoksa sürer", wheel.Game.Suspended == (ForceDriver.Kind == DriverKind.Logitech));

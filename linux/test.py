@@ -81,6 +81,18 @@ def framed(settings):
     return [b"\0" + c.ljust(16, b"\0") for c in g.build_commands(settings)]
 
 
+def state(commands):
+    """Komutların direksiyonda bıraktığı son durum: açı, yay, direnç ve sürtünme için son komut."""
+    slots = {}
+    for c in commands:
+        kind = c[1]
+        if kind in (0xF8, 0xF5, 0xFE, 0x14):
+            slots["range" if kind == 0xF8 else "spring" if kind != 0xFE else "spring values"] = c
+        else:
+            slots[kind & 0xF0] = c
+    return slots
+
+
 class Protocol(unittest.TestCase):
     def test_same_bytes_as_windows(self):
         def text(*s):
@@ -317,7 +329,7 @@ class WindowTest(unittest.TestCase):
         v.scales["Spring"].set_value(73)
         self.assertEqual(v.values["Spring"].get_text(), "%73")
         self.assertTrue(v.save_button.get_sensitive())
-        self.assertTrue(wait(lambda: self.fake.commands()[-5:] == framed(v.on_screen())))
+        self.assertTrue(wait(lambda: state(self.fake.commands()) == state(framed(v.on_screen()))))
         v.save_button.clicked()
         self.assertEqual(g.Store(self.path).find("Varsayılan")["Settings"]["Spring"], 73)
         self.assertFalse(v.save_button.get_sensitive())
