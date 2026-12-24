@@ -33,6 +33,7 @@ namespace G29Ayar
         {
             Console.OutputEncoding = new System.Text.UTF8Encoding(false);
             string dir = args[0];
+            Watchdog(Thread.CurrentThread, 25);
             string file = Path.Combine(dir, "alt", "p.json");
             string legacy = Path.Combine(dir, "eski.json");
             foreach (string f in new[] { file, file + ".bak", legacy }) if (Directory.Exists(Path.GetDirectoryName(f))) File.Delete(f);
@@ -134,14 +135,15 @@ namespace G29Ayar
             var scroller = (ScrollViewer)w.FindName("Scroller");
             double full = w.MaxHeight;
             w.MaxHeight = 500; Pump(300);
+            Shot(w, Path.Combine(dir, "kisa.png"));
             Check("kısa ekranda yalnız dikey çubuk çıkar", scroller.ComputedVerticalScrollBarVisibility == Visibility.Visible &&
-                scroller.ComputedHorizontalScrollBarVisibility != Visibility.Visible);
+                scroller.ComputedHorizontalScrollBarVisibility != Visibility.Visible && scroller.ViewportWidth >= 24 + 846);
             w.MaxHeight = full; Pump(100);
             Check("oyun ayarlarında kendi ayarlar bırakılır", !mine.IsEnabled && applied().SameAs(new WheelSettings(540, 0, 0, 0) { Gap = 6 }) &&
                 !(bool)Field(wheel, "keep") && ProfileStore.Load(file).UseGameSettings);
             Check("sürücü varsa oyun hissi susar, yoksa sürer", wheel.Game.Suspended == (ForceDriver.Kind == DriverKind.Logitech));
             ((Slider)w.FindName("RangeSlider")).Value = 900;
-            ((Slider)w.FindName("GapSlider")).Value = 0;
+            ((Slider)w.FindName("GapSlider")).Value = 5;
             ((RadioButton)w.FindName("ModeMine")).IsChecked = true;
             Check("kendi ayarlarım geri gelir", mine.IsEnabled && applied().Spring == 50 && (bool)Field(wheel, "keep") &&
                 !wheel.Game.Suspended && !ProfileStore.Load(file).UseGameSettings);
@@ -346,6 +348,23 @@ namespace G29Ayar
             Thread.Sleep(2500);
             Check("okuma kesilince yeniden bağlanır", w.Status == WheelStatus.Connected && w.Input != null && Field(w, "reader") != old);
             w.Dispose();
+        }
+
+        /// <summary>Test takılırsa nerede beklediğini yazar ve kapatır.</summary>
+        static void Watchdog(Thread main, int seconds)
+        {
+            var t = new Thread(delegate()
+            {
+                Thread.Sleep(seconds * 1000);
+#pragma warning disable 618
+                main.Suspend();
+                var stack = new System.Diagnostics.StackTrace(main, false);
+                main.Resume();
+#pragma warning restore 618
+                Console.WriteLine("HATA  test takıldı:\n" + stack);
+                Environment.Exit(2);
+            }) { IsBackground = true };
+            t.Start();
         }
 
         static void Pump(int ms)

@@ -180,7 +180,8 @@
   </Window.Resources>
 
   <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Focusable="False">
-  <Grid Margin="24,20,24,24" Width="846">
+  <!-- Sağ boşluk içeriğe dahil değil: dikey kaydırma çubuğu oraya sığar. -->
+  <Grid Margin="24,20,0,24" Width="846" HorizontalAlignment="Left">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
